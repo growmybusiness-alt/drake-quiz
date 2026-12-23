@@ -111,6 +111,7 @@
 </main>
 
 <canvas id="confetti"></canvas>
+<script src="kworb.js"></script>
 <script>
 // Client ID for Spotify-appen "Drake-quiz"
 const DEFAULT_CID = "f1460dbd221c43a2906277d5cd2e50a0";
@@ -189,96 +190,73 @@ function isCorrect(guess, song){
 }
 
 // ---------- Sangpulje ----------
-// Rangeret hitliste (mest kendte først) – bestemmer sværheden. Resten af diskografien kommer bagefter.
-const HITS = [
-"God's Plan","Hotline Bling","One Dance","In My Feelings","Nice For What","Passionfruit","Started From the Bottom",
-"Hold On, We're Going Home","Rich Flex","Jimmy Cooks","Toosie Slide","Laugh Now Cry Later","Headlines","Take Care",
-"The Motto","Best I Ever Had","Marvins Room","Way 2 Sexy","Fake Love","Work","Sicko Mode","Controlla","Too Good",
-"Life Is Good","Forever","What's My Name?","Over","Find Your Love","Crew Love","Worst Behavior","Back To Back","Energy",
-"Jumpman","Know Yourself","0 To 100 / The Catch Up","Nonstop","Don't Matter To Me","Mob Ties","Emotionless","Knife Talk",
-"Search & Rescue","First Person Shooter","IDGAF","Slime You Out","Family Matters","Push Ups","Nokia","Wants and Needs",
-"Chicago Freestyle","Money In The Grave","No Guidance","Popstar","Girls Want Girls","Fair Trade","Champagne Poetry",
-"Sticky","Massive","Falling Back","Texts Go Green","Spin Bout U","Circo Loco","Pound Cake","Furthest Thing","Successful",
-"Love Me","No Lie","All Me","Poetic Justice","Truffle Butter","Right Above It","Moment 4 Life","Money To Blow",
-"I'm On One","No New Friends","Fancy","The Language","Trophies","Practice","Feel No Ways","Child's Play","Views",
-"Summer Sixteen","Pop Style","Signs","Portland","Gyalchester","Teenage Fever","Madiba Riddim","Blem","Free Smoke",
-"Sneakin","Look What You've Done","Lord Knows","Shot For Me","Miss Me","Fireworks","Doing It Wrong","Tuscan Leather",
-"From Time","Too Much","HYFR (Hell Ya Fucking Right)","Up All Night","Survival","Elevate","What's Next",
-"Lemon Pepper Freestyle","Calling My Name","On BS","8am in Charlotte","Legend","10 Bands","Jaded","Final Fantasy",
-"After Dark","Talk Up","I'm Upset","March 14","Diplomatic Immunity","Is There More","Hate Sleeping Alone",
-"Over My Dead Body","Wu-Tang Forever","The Ride","Cameras","Believe Me","Girls Love Beyoncé","Sooner Than Later",
-"Paris Morton Music","Dreams Money Can Buy","Hours In Silence","Privileged Rappers","Major Distribution",
-"Pussy & Millions","BackOutsideBoy","Gently","Polar Opposites","Away From Home","Thank Me Now","Fountains",
-"Too Good","Losses","Time Flies","Demons","Desires","War","Behind Barz","Omertà","Peak","Ratchet Happy Birthday",
-"Nothing Was The Same","Connect","Own It","Furthest Thing","Too Much","Come Thru","Days In The East","Fire & Desire",
-"Redemption","Weston Road Flows","U With Me?","Grammys","Hype","Still Here","With You","Faithful","Childs Play"
+// Sværhed styres af Spotify-afspilninger (kworb.js). Features under 100 mio. tages ikke med.
+const FEAT_MIN = 100;
+const TIERS = [
+  { name:"Easy",       min:800, max:Infinity },
+  { name:"Medium",     min:600, max:800 },
+  { name:"Hard",       min:500, max:600 },
+  { name:"Expert",     min:200, max:300 },
+  { name:"Impossible", min:0,   max:200 },
 ];
-const MAIN_ALBUMS = /thank me later|take care|nothing was the same|if you're reading this|views|more life|scorpion|certified lover boy|honestly, nevermind|her loss|for all the dogs|so far gone|care package|dark lane|what a time to be alive|some sexy songs/i;
-
-// Easy = Drake-sange med mindst 500 mio. Spotify-afspilninger (kilde: kworb.net, opdateret 22/12-2026)
-const EASY_500M = "One Dance|God's Plan|Passionfruit|Hotline Bling|Work|MIA|Love Me|In My Feelings|Nice For What|Life Is Good|Hold On, We're Going Home|WAIT FOR U|Going Bad|Jimmy Cooks|No Guidance|Nonstop|Yes Indeed|Headlines|Toosie Slide|Too Good|Fair Trade|Laugh Now Cry Later|Teenage Fever|Money In The Grave|F**kin' Problems|Look Alive|Fake Love|Chicago Freestyle|Wants and Needs|Rich Flex|Controlla|Girls Need Love|Knife Talk|Best I Ever Had|Walk It Talk It|Jumpman|What's My Name?|Take Care|Marvins Room|Forever|POPSTAR|Come and See Me|She Will|Poetic Justice|Odio|Rich Baby Daddy|The Motto|Trust Issues|NOKIA|Way 2 Sexy|Yebba's Heartbreak|Do Not Disturb|GREECE|Not You Too|Girls Want Girls|Portland|Only|IDGAF|From Time|Don't Matter To Me|Feel No Ways|Drama|Started From the Bottom|Energy|Trophies|Jungle|0 To 100|Spin Bout U|P power|MELTDOWN|First Person Shooter|Practice|Never Recover|9".split("|");
 async function buildPool(){
   const cached = JSON.parse(localStorage.dq_pool || "null");
-  if(cached && cached.v === 6 && cached.songs.length > 50) return cached.songs;
-  const BAD = /remix|instrumental|acapella|a cappella|sped up|slowed|\blive\b|karaoke|demo|skit|interlude|commentary|intro$/i;
+  if(cached && cached.v === 7 && cached.songs.length > 50) return cached.songs;
+  const BAD = /remix|instrumental|acapella|a cappella|sped up|slowed|\blive\b|karaoke|demo|skit|commentary/i;
   const cleanTitle = n => n.replace(/\s*\((feat|with|ft)\.?[^)]*\)/ig,"").replace(/\s*\[[^\]]*\]/g,"").replace(/\s+-\s+.*$/,"").trim();
-  const hitRank = new Map(); HITS.forEach((h,i) => { const k = norm(h); if(!hitRank.has(k)) hitRank.set(k, i); });
+  // kworb: højeste tal pr. titel (originaler og remixes slås sammen)
+  const kw = new Map();
+  for(const k of KWORB){ const key = norm(k.title); const prev = kw.get(key); if(!prev || k.streams > prev.streams) kw.set(key, k); }
   const byName = new Map();
-  const easyKeys = new Set(EASY_500M.map(norm));
-  const add = (t, baseRank, img, force) => {
+  const add = (t, img, force, keyOverride) => {
     if(!t || !t.artists.some(a => a.id === DRAKE_ID) || (!force && BAD.test(t.name))) return;
-    const title = cleanTitle(t.name); const key = norm(title); if(!key) return;
-    const rank = hitRank.has(key) ? hitRank.get(key) : baseRank;
-    const prev = byName.get(key);
-    if(!prev || rank < prev.rank) byName.set(key, { title, name:t.name, uri:t.uri, artists:t.artists.map(a=>a.name).join(", "), rank, easy: !!force || easyKeys.has(key), dur:t.duration_ms || 0, img: img || (t.album && t.album.images && t.album.images[0] && t.album.images[0].url) || "" });
+    const title = cleanTitle(t.name); const key = keyOverride || norm(title); if(!key) return;
+    if(byName.has(key)) return;
+    byName.set(key, { title, name:t.name, uri:t.uri, artists:t.artists.map(a=>a.name).join(", "), dur:t.duration_ms || 0,
+      img: img || (t.album && t.album.images && t.album.images[0] && t.album.images[0].url) || "" });
   };
-  // 1) Alle albums/singler (Spotify tillader max 10 pr. kald)
+  const runPool = async (jobs, n) => { let i = 0; await Promise.all(Array.from({length:n}, async () => { while(i < jobs.length) await jobs[i++](); })); };
+  // 1) Hele diskografien: albums, singler, opsamlinger (max 10 pr. kald)
   const albums = [];
   for(const grp of ["single","album","compilation"]){
     for(let offset = 0; ; offset += 10){
       $("loadTxt").textContent = `Henter Drakes diskografi… ${albums.length} udgivelser`;
       const r = await api(`/artists/${DRAKE_ID}/albums?include_groups=${grp}&limit=10&offset=${offset}`);
-      r.items.forEach(a => albums.push({ id:a.id, name:a.name, grp, img: (a.images && a.images[0] && a.images[0].url) || "" }));
+      r.items.forEach(a => albums.push({ id:a.id, img: (a.images && a.images[0] && a.images[0].url) || "" }));
       if(!r.next || !r.items.length) break;
     }
   }
-  // 2) Numrene på hver udgivelse (4 ad gangen)
   let done = 0;
-  const work = albums.map((a, ai) => async () => {
-    const base = a.grp === "single" ? 2000 : MAIN_ALBUMS.test(a.name) ? 3000 : 4000;
+  await runPool(albums.map(a => async () => {
     for(let offset = 0; ; offset += 50){
       const r = await api(`/albums/${a.id}/tracks?limit=50&offset=${offset}`).catch(() => null);
       if(!r) break;
-      r.items.forEach((t, ti) => add(t, base + ai * 0.01 + ti * 0.0001, a.img));
+      r.items.forEach(t => add(t, a.img));
       if(!r.next) break;
     }
     $("loadTxt").textContent = `Henter numre… ${++done}/${albums.length} udgivelser · ${byName.size} sange`;
-  });
-  const runPool = async (jobs, n) => { let i = 0; await Promise.all(Array.from({length:n}, async () => { while(i < jobs.length) await jobs[i++](); })); };
-  await runPool(work, 4);
-  // 3) Hits der ikke er på hans egne udgivelser (features) – find via søgning
-  const missing = [...new Set(HITS)].filter(h => !byName.has(norm(h)));
+  }), 4);
+  // 2) Sange fra kworb som ikke er på hans egne udgivelser (features ≥ 100 mio. + egne numre) – find via søgning
+  const missing = [...kw.entries()].filter(([key, k]) => !byName.has(key) && (!k.feat || k.streams >= FEAT_MIN));
   let mi = 0;
-  await runPool(missing.map(h => async () => {
-    $("loadTxt").textContent = `Finder features… ${++mi}/${missing.length}`;
-    const r = await api(`/search?q=${encodeURIComponent(`track:"${h}" artist:Drake`)}&type=track&limit=5`).catch(() => null);
-    const hit = r && r.tracks && r.tracks.items.find(t => norm(cleanTitle(t.name)) === norm(h) && t.artists.some(a => a.id === DRAKE_ID));
-    if(hit) add(hit, 0);
+  await runPool(missing.map(([key, k]) => async () => {
+    $("loadTxt").textContent = `Finder features og hits… ${++mi}/${missing.length}`;
+    const q = cleanTitle(k.title).replace(/[*()]/g, "");
+    const r = await api(`/search?q=${encodeURIComponent(q + " Drake")}&type=track&limit=5`).catch(() => null);
+    const hit = r && r.tracks && r.tracks.items.find(t => t.artists.some(a => a.id === DRAKE_ID) && lev(norm(cleanTitle(t.name)), key) <= (key.length > 8 ? 2 : 1));
+    if(hit && ![...byName.values()].some(x => x.uri === hit.uri)) add(hit, null, true, key);   // gem under kworb-titlen, så afspilningstallet passer
   }), 4);
-  // 4) 500M-sange der stadig mangler (typisk features) – søg og tilføj
-  const have = () => new Set([...byName.values()].filter(x => x.easy).map(x => norm(x.title)));
-  const missing500 = EASY_500M.filter(h => !have().has(norm(h)));
-  let ei = 0;
-  await runPool(missing500.map(h => async () => {
-    $("loadTxt").textContent = `Finder de største hits… ${++ei}/${missing500.length}`;
-    const r = await api(`/search?q=${encodeURIComponent(`${h.replace(/\*/g,"")} Drake`)}&type=track&limit=5`).catch(() => null);
-    const want = norm(h);
-    const hit = r && r.tracks && r.tracks.items.find(t => t.artists.some(a => a.id === DRAKE_ID) && lev(norm(cleanTitle(t.name)), want) <= 3);
-    if(hit) add(hit, -1, null, true);
-  }), 4);
-  const all = [...byName.values()].sort((a,b) => a.rank - b.rank);
-  const songs = [...all.filter(x => x.easy), ...all.filter(x => !x.easy).slice(0, POOL_SIZE)];
-  localStorage.dq_pool = JSON.stringify({ v:6, songs });
+  // 3) Afspilninger på hver sang; features under grænsen fjernes
+  const songs = [];
+  for(const [key, sng] of byName){
+    const k = kw.get(key);
+    const streams = k ? k.streams : 0;            // ikke i kworbs top 500 = under ca. 17 mio.
+    const feat = k ? k.feat : !/drake/i.test(sng.artists.split(",")[0]);
+    if(feat && streams < FEAT_MIN) continue;
+    songs.push({ ...sng, streams });
+  }
+  songs.sort((a,b) => b.streams - a.streams);
+  localStorage.dq_pool = JSON.stringify({ v:7, songs });
   return songs;
 }
 
@@ -408,13 +386,9 @@ function msg(t, cls=""){ $("msg").textContent = t; $("msg").className = cls; }
 
 // Sværhed: sang nr. k i stimen tages fra niveau k (1 = mest kendte … 10 = mest obskure)
 const used = new Set();
-// Easy = 500M+-sange. Resten (sorteret efter kendthed) deles i Medium → Impossible.
-const TIER_RANGES = [null, [0, 85], [85, 170], [170, 260], [260, 9999]];
 function tierOf(level){
-  if(level === 0) return pool.filter(s => s.easy);
-  const rest = pool.filter(s => !s.easy);
-  const [a, b] = TIER_RANGES[level];
-  return rest.slice(a, b);
+  const t = TIERS[level];
+  return pool.filter(s => s.streams >= t.min && s.streams < t.max);
 }
 function nextFromDeck(){
   const level = Math.min(streak, WIN - 1);
@@ -619,7 +593,7 @@ async function start(){
     pool = await buildPool();
   } catch(e){ $("loadTxt").textContent = "Fejl: " + e.message; return; }
   show("loading", false);
-  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt på 5 sværhedsniveauer (Easy → Impossible). Skru op for lyden.` + (MOBILE ? " Lyden kommer fra Spotify-appen – lad være med at kigge på låseskærmen 😉" : "");
+  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt efter Spotify-afspilninger (Easy → Impossible). Skru op for lyden.` + (MOBILE ? " Lyden kommer fra Spotify-appen – lad være med at kigge på låseskærmen 😉" : "");
   show("startCard");
 }
 
