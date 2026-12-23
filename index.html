@@ -487,7 +487,6 @@ async function newSong(){
 
 function endRound(won){
   roundOver = true; stopLoop();
-  if(!won) ensurePaused(false).catch(()=>{});
   $("guessBtn").disabled = true; $("skipBtn").disabled = true; $("playBtn").disabled = true;
   $("reveal").textContent = `Det var "${song.name}" – ${song.artists}`;
   if(won){
@@ -495,11 +494,11 @@ function endRound(won){
     if(streak >= WIN){ msg("Du vandt! 10 i træk 🏆", "ok"); streak = 0; $("nextBtn").textContent = "Spil igen →"; }
     else { msg("Rigtigt!", "ok"); $("nextBtn").textContent = "Næste sang →"; }
     confetti();
-    if(song.img){ const c = $("cover"); c.src = song.img; c.classList.add("show"); }
-    playChorus();
   } else {
     msg("Forkert – ingen forsøg tilbage", "bad"); streak = 0; $("nextBtn").textContent = "Næste sang →";
   }
+  if(song.img){ const c = $("cover"); c.src = song.img; c.classList.add("show"); }
+  playChorus();   // vis cover og spil sangen – både ved sejr og nederlag
   setStatus(""); drawStreak(); drawStages(); show("nextBtn");
   roundEndedAt = performance.now();
   document.activeElement && document.activeElement.blur();
