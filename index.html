@@ -61,7 +61,7 @@
 <body>
 <main>
   <h1>Drake-quiz</h1>
-  <p class="sub">Gæt sangen fra starten. Få 10 rigtige i træk for at vinde – hver sang er sværere end den forrige.</p>
+  <p class="sub">Gæt sangen fra starten. Få 5 rigtige i træk for at vinde – hver sang er sværere end den forrige.</p>
 
   <section id="setup" class="card hidden">
     <p style="margin-top:0">Log ind med din Spotify-konto for at spille. Kræver Spotify Premium.</p>
@@ -118,7 +118,7 @@ const DEFAULT_CID = "f1460dbd221c43a2906277d5cd2e50a0";
 const DRAKE_ID = "3TVXtAsR1Inumwj472S9r4";
 const STAGES = [100, 1000, 3000, 5000, 10000, 15000];
 const STAGE_LABELS = ["0,1 s","1 s","3 s","5 s","10 s","15 s"];
-const WIN = 10;
+const WIN = 5;
 const POOL_SIZE = 500;
 const SCOPES = "streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state";
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, "");
@@ -472,7 +472,7 @@ async function newSong(){
   drawStages(); drawPlay(); setStatus("Indlæser sang…");
   const lvl = Math.min(streak, WIN-1);
   $("songNo").textContent = `Sang ${lvl+1} af ${WIN}`;
-  [...$("pills").children].forEach((el,i) => el.classList.toggle("on", i === Math.floor(lvl / 2)));
+  [...$("pills").children].forEach((el,i) => el.classList.toggle("on", i === lvl));
   song = nextFromDeck();
   try { await prepareTrack(song.uri); }
   catch(e){
@@ -491,7 +491,7 @@ function endRound(won){
   $("reveal").textContent = `Det var "${song.name}" – ${song.artists}`;
   if(won){
     streak++; if(streak > best){ best = streak; localStorage.dq_best = best; }
-    if(streak >= WIN){ msg("Du vandt! 10 i træk 🏆", "ok"); streak = 0; $("nextBtn").textContent = "Spil igen →"; }
+    if(streak >= WIN){ msg("Du vandt! 5 i træk 🏆", "ok"); streak = 0; $("nextBtn").textContent = "Spil igen →"; }
     else { msg("Rigtigt!", "ok"); $("nextBtn").textContent = "Næste sang →"; }
     confetti();
   } else {
@@ -600,7 +600,7 @@ async function start(){
     pool = await buildPool();
   } catch(e){ $("loadTxt").textContent = "Fejl: " + e.message; return; }
   show("loading", false);
-  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt på 10 sværhedsniveauer. Skru op for lyden.` + (MOBILE ? " Lyden kommer fra Spotify-appen – lad være med at kigge på låseskærmen 😉" : "");
+  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt på 5 sværhedsniveauer (Easy → Impossible). Skru op for lyden.` + (MOBILE ? " Lyden kommer fra Spotify-appen – lad være med at kigge på låseskærmen 😉" : "");
   show("startCard");
 }
 
