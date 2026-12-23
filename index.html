@@ -336,6 +336,7 @@ let playing = false;
 function drawPlay(){
   $("playBtn").textContent = playing ? "■" : "▶";
   $("playLbl").textContent = (playing ? "Afspiller " : "Afspil ") + STAGE_LABELS[stage];
+  $("skipBtn").textContent = stage < STAGES.length - 1 ? `Spring over → ${STAGE_LABELS[stage + 1]}` : "Giv op";
 }
 async function playClip(ms, token){
   playing = true; drawPlay();
@@ -394,7 +395,12 @@ async function newSong(){
   $("level").textContent = `Sang ${Math.min(streak,WIN-1)+1} af ${WIN} · sværhed ${Math.min(streak,WIN-1)+1}/10`;
   song = nextFromDeck();
   try { await prepareTrack(song.uri); }
-  catch(e){ setStatus("Fejl: " + e.message + " – prøver næste sang"); await sleep(1500); return newSong(); }
+  catch(e){
+    loadErrors++;
+    if(loadErrors >= 3){ setStatus("Kunne ikke afspille: " + e.message + ". Genindlæs siden og prøv igen."); return; }
+    setStatus("Fejl: " + e.message + " – prøver næste sang"); await sleep(1500); return newSong();
+  }
+  loadErrors = 0;
   $("guess").focus();
   setStatus("Tryk ▶ for at afspille 0,1 s");
 }
@@ -419,9 +425,9 @@ function endRound(won){
   document.activeElement && document.activeElement.blur();
 }
 
-function wrong(){
+function wrong(skipped){
   if(stage >= STAGES.length - 1) return endRound(false);
-  stage++; msg("Forkert", "bad"); drawStages(); $("guess").value = ""; $("guess").focus();
+  stage++; msg(skipped ? `Sprunget over – nu ${STAGE_LABELS[stage]}` : "Forkert", skipped ? "" : "bad"); drawStages(); $("guess").value = ""; $("guess").focus();
   if(playing){ stopLoop(); ensurePaused(true).catch(()=>{}); }
   drawPlay(); setStatus(`Tryk ▶ for at afspille ${STAGE_LABELS[stage]}`);
 }
@@ -481,7 +487,13 @@ async function playChorus(){
 function stopChorus(){ chorusToken++; }
 
 // ---------- Opstart ----------
+let loadErrors = 0;
 async function start(){
+  // Spotifys web-afspiller virker ikke i mobilbrowsere (iPhone/Android)
+  if(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)){
+    $("loadTxt").innerHTML = "<b>Quizzen virker kun på computer.</b><br>Spotify tillader kun deres web-afspiller i browsere på computer (Chrome, Edge, Firefox eller Safari på Mac). Åbn linket på en computer for at spille.";
+    show("loading"); return;
+  }
   $("ruri").textContent = REDIRECT;
   $("cid").value = localStorage.dq_cid || DEFAULT_CID;
   const params = new URLSearchParams(location.search);
@@ -512,7 +524,7 @@ $("guess").addEventListener("keydown", e => {
   if(roundOver) return;
   if($("guess").value.trim()) submitGuess(); else togglePlay();
 });
-$("skipBtn").onclick = () => { if(!roundOver) wrong(); };
+$("skipBtn").onclick = () => { if(!roundOver) wrong(true); };
 $("playBtn").onclick = togglePlay;
 let roundEndedAt = 0;
 // Spærring på 1,5 s efter et svar, så man ikke ved et uheld springer fejringen over
