@@ -293,6 +293,7 @@ async function ensurePaused(rewind){
 }
 // Indlæs sangen lydløst, sæt på pause ved 0:00
 async function prepareTrack(uri){
+  if(MOBILE){ await player.load(uri); return; }   // på telefonen startes sangen først, når man trykker ▶
   await player.setVolume(0);
   await api(`/me/player/play?device_id=${deviceId}`, { method:"PUT", body:JSON.stringify({ uris:[uri], position_ms:0 }) });
   await waitState(s => s.track_window.current_track && s.track_window.current_track.uri === uri && !s.paused).catch(()=>{});
@@ -301,6 +302,48 @@ async function prepareTrack(uri){
   await sleep(300);
   await ensurePaused(true);
   await player.setVolume(0.8);
+}
+
+
+// ---------- Telefon: fjernstyr Spotify-appen (web-afspilleren virker ikke i mobilbrowsere) ----------
+const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function makeRemotePlayer(devId){
+  let uri = null, pos = 0, paused = true, startedAt = 0;
+  const q = `device_id=${devId}`;
+  const state = () => ({ paused, position: paused ? pos : pos + (performance.now() - startedAt), track_window:{ current_track:{ uri } } });
+  const emit = () => onState(state());
+  return {
+    async load(u){
+      if(!paused){ paused = true; await api(`/me/player/pause?${q}`, { method:"PUT" }).catch(()=>{}); }
+      uri = u; pos = 0; emit();
+    },
+    async resume(){
+      await api(`/me/player/play?${q}`, { method:"PUT", body:JSON.stringify({ uris:[uri], position_ms:Math.round(pos) }) });
+      startedAt = performance.now(); paused = false; emit();
+    },
+    async pause(){
+      if(paused) return;
+      pos = state().position; paused = true; emit();
+      await api(`/me/player/pause?${q}`, { method:"PUT" }).catch(()=>{});
+    },
+    async seek(ms){
+      pos = ms; startedAt = performance.now();
+      if(!paused) await api(`/me/player/seek?position_ms=${Math.round(ms)}&${q}`, { method:"PUT" }).catch(()=>{});
+    },
+    async getCurrentState(){ return state(); },
+    async setVolume(){}, async activateElement(){}
+  };
+}
+async function findPhone(){
+  for(;;){
+    const r = await api("/me/player/devices").catch(() => ({ devices:[] }));
+    const ds = r.devices || [];
+    const d = ds.find(x => x.type === "Smartphone" && x.is_active) || ds.find(x => x.type === "Smartphone") || ds.find(x => x.is_active);
+    if(d) return d;
+    $("loadTxt").innerHTML = `<b>Åbn Spotify-appen på telefonen</b><br>Start en vilkårlig sang, sæt den på pause, og kom tilbage hertil.<div class="row"><button id="findBtn">Find min telefon</button></div>`;
+    await new Promise(res => $("findBtn").onclick = res);
+    $("loadTxt").textContent = "Leder efter din telefon…";
+  }
 }
 
 // ---------- Spillet ----------
@@ -383,7 +426,10 @@ const auto = false; // klip spilles kun, når man selv trykker ▶
 async function togglePlay(){
   if(roundOver || !song) return;
   if(playing){ stopLoop(); await ensurePaused(true); setStatus("Stoppet – tryk ▶ for at høre klippet igen"); }
-  else loop();
+  else loop().catch(e => {
+    stopLoop();
+    setStatus("Kunne ikke afspille: " + e.message + (MOBILE ? ". Åbn Spotify-appen et øjeblik og prøv igen." : ""));
+  });
 }
 
 async function newSong(){
@@ -489,11 +535,6 @@ function stopChorus(){ chorusToken++; }
 // ---------- Opstart ----------
 let loadErrors = 0;
 async function start(){
-  // Spotifys web-afspiller virker ikke i mobilbrowsere (iPhone/Android)
-  if(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)){
-    $("loadTxt").innerHTML = "<b>Quizzen virker kun på computer.</b><br>Spotify tillader kun deres web-afspiller i browsere på computer (Chrome, Edge, Firefox eller Safari på Mac). Åbn linket på en computer for at spille.";
-    show("loading"); return;
-  }
   $("ruri").textContent = REDIRECT;
   $("cid").value = localStorage.dq_cid || DEFAULT_CID;
   const params = new URLSearchParams(location.search);
@@ -507,11 +548,12 @@ async function start(){
   show("loading");
   try {
     $("loadTxt").textContent = "Starter Spotify-afspiller…";
-    await initPlayer();
+    if(MOBILE){ const d = await findPhone(); deviceId = d.id; player = makeRemotePlayer(d.id); }
+    else await initPlayer();
     pool = await buildPool();
   } catch(e){ $("loadTxt").textContent = "Fejl: " + e.message; return; }
   show("loading", false);
-  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt på 10 sværhedsniveauer. Skru op for lyden.`;
+  $("poolTxt").textContent = `${pool.length} Drake-sange klar, fordelt på 10 sværhedsniveauer. Skru op for lyden.` + (MOBILE ? " Lyden kommer fra Spotify-appen – lad være med at kigge på låseskærmen 😉" : "");
   show("startCard");
 }
 
