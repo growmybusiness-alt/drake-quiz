@@ -393,9 +393,12 @@ function msg(t, cls=""){ $("msg").textContent = t; $("msg").className = cls; }
 
 // Sværhed: sang nr. k i stimen tages fra niveau k (1 = mest kendte … 10 = mest obskure)
 const used = new Set();
+// Rækkevidde i puljen (sorteret efter kendthed) pr. niveau. Medium overlapper Easy, så den er lidt nemmere.
+const TIER_RANGES = [[0, 77], [35, 110], [110, 195], [195, 290], [290, 385]];
 function tierOf(level){
-  const size = Math.ceil(pool.length / WIN);
-  return pool.slice(level * size, (level + 1) * size);
+  const f = pool.length / 385;
+  const [a, b] = TIER_RANGES[level];
+  return pool.slice(Math.round(a * f), Math.round(b * f));
 }
 function nextFromDeck(){
   const level = Math.min(streak, WIN - 1);
