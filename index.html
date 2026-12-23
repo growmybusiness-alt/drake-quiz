@@ -550,6 +550,10 @@ function stopChorus(){ chorusToken++; }
 // ---------- Opstart ----------
 let loadErrors = 0;
 async function start(){
+  if(MOBILE){
+    $("loadTxt").innerHTML = "<b>Quizzen virker kun på computer.</b><br>Spotify tillader kun at spille musik direkte på websider i browsere på computer (Chrome, Edge, Firefox eller Safari på Mac). Åbn linket på en computer for at spille.";
+    show("loading"); return;
+  }
   $("ruri").textContent = REDIRECT;
   $("cid").value = localStorage.dq_cid || DEFAULT_CID;
   const params = new URLSearchParams(location.search);
