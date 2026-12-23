@@ -55,10 +55,9 @@
   <p class="sub">Gæt sangen fra starten. Få 10 rigtige i træk for at vinde – hver sang er sværere end den forrige.</p>
 
   <section id="setup" class="card hidden">
-    <label for="cid">Spotify Client ID</label>
-    <input id="cid" placeholder="fx 3f2a…" autocomplete="off">
-    <div class="row"><button id="loginBtn">Log ind med Spotify</button></div>
-    <p><small>Redirect URI i Spotify-appen skal være <code id="ruri"></code>. Kræver Spotify Premium.</small></p>
+    <p style="margin-top:0">Log ind med din Spotify-konto for at spille. Kræver Spotify Premium.</p>
+    <div class="row" style="margin-top:0"><button id="loginBtn">Log ind med Spotify</button></div>
+    <input id="cid" type="hidden"><code id="ruri" hidden></code>
   </section>
 
   <section id="loading" class="card hidden"><div id="loadTxt">Forbinder…</div></section>
