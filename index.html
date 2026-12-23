@@ -215,19 +215,22 @@ const HITS = [
 ];
 const MAIN_ALBUMS = /thank me later|take care|nothing was the same|if you're reading this|views|more life|scorpion|certified lover boy|honestly, nevermind|her loss|for all the dogs|so far gone|care package|dark lane|what a time to be alive|some sexy songs/i;
 
+// Easy = Drake-sange med mindst 500 mio. Spotify-afspilninger (kilde: kworb.net, opdateret 22/12-2026)
+const EASY_500M = "One Dance|God's Plan|Passionfruit|Hotline Bling|Work|MIA|Love Me|In My Feelings|Nice For What|Life Is Good|Hold On, We're Going Home|WAIT FOR U|Going Bad|Jimmy Cooks|No Guidance|Nonstop|Yes Indeed|Headlines|Toosie Slide|Too Good|Fair Trade|Laugh Now Cry Later|Teenage Fever|Money In The Grave|F**kin' Problems|Look Alive|Fake Love|Chicago Freestyle|Wants and Needs|Rich Flex|Controlla|Girls Need Love|Knife Talk|Best I Ever Had|Walk It Talk It|Jumpman|What's My Name?|Take Care|Marvins Room|Forever|POPSTAR|Come and See Me|She Will|Poetic Justice|Odio|Rich Baby Daddy|The Motto|Trust Issues|NOKIA|Way 2 Sexy|Yebba's Heartbreak|Do Not Disturb|GREECE|Not You Too|Girls Want Girls|Portland|Only|IDGAF|From Time|Don't Matter To Me|Feel No Ways|Drama|Started From the Bottom|Energy|Trophies|Jungle|0 To 100|Spin Bout U|P power|MELTDOWN|First Person Shooter|Practice|Never Recover|9".split("|");
 async function buildPool(){
   const cached = JSON.parse(localStorage.dq_pool || "null");
-  if(cached && cached.v === 5 && cached.songs.length > 50) return cached.songs;
+  if(cached && cached.v === 6 && cached.songs.length > 50) return cached.songs;
   const BAD = /remix|instrumental|acapella|a cappella|sped up|slowed|\blive\b|karaoke|demo|skit|interlude|commentary|intro$/i;
   const cleanTitle = n => n.replace(/\s*\((feat|with|ft)\.?[^)]*\)/ig,"").replace(/\s*\[[^\]]*\]/g,"").replace(/\s+-\s+.*$/,"").trim();
   const hitRank = new Map(); HITS.forEach((h,i) => { const k = norm(h); if(!hitRank.has(k)) hitRank.set(k, i); });
   const byName = new Map();
-  const add = (t, baseRank, img) => {
-    if(!t || !t.artists.some(a => a.id === DRAKE_ID) || BAD.test(t.name)) return;
+  const easyKeys = new Set(EASY_500M.map(norm));
+  const add = (t, baseRank, img, force) => {
+    if(!t || !t.artists.some(a => a.id === DRAKE_ID) || (!force && BAD.test(t.name))) return;
     const title = cleanTitle(t.name); const key = norm(title); if(!key) return;
     const rank = hitRank.has(key) ? hitRank.get(key) : baseRank;
     const prev = byName.get(key);
-    if(!prev || rank < prev.rank) byName.set(key, { title, name:t.name, uri:t.uri, artists:t.artists.map(a=>a.name).join(", "), rank, dur:t.duration_ms || 0, img: img || (t.album && t.album.images && t.album.images[0] && t.album.images[0].url) || "" });
+    if(!prev || rank < prev.rank) byName.set(key, { title, name:t.name, uri:t.uri, artists:t.artists.map(a=>a.name).join(", "), rank, easy: !!force || easyKeys.has(key), dur:t.duration_ms || 0, img: img || (t.album && t.album.images && t.album.images[0] && t.album.images[0].url) || "" });
   };
   // 1) Alle albums/singler (Spotify tillader max 10 pr. kald)
   const albums = [];
@@ -262,8 +265,20 @@ async function buildPool(){
     const hit = r && r.tracks && r.tracks.items.find(t => norm(cleanTitle(t.name)) === norm(h) && t.artists.some(a => a.id === DRAKE_ID));
     if(hit) add(hit, 0);
   }), 4);
-  const songs = [...byName.values()].sort((a,b) => a.rank - b.rank).slice(0, POOL_SIZE);
-  localStorage.dq_pool = JSON.stringify({ v:5, songs });
+  // 4) 500M-sange der stadig mangler (typisk features) – søg og tilføj
+  const have = () => new Set([...byName.values()].filter(x => x.easy).map(x => norm(x.title)));
+  const missing500 = EASY_500M.filter(h => !have().has(norm(h)));
+  let ei = 0;
+  await runPool(missing500.map(h => async () => {
+    $("loadTxt").textContent = `Finder de største hits… ${++ei}/${missing500.length}`;
+    const r = await api(`/search?q=${encodeURIComponent(`${h.replace(/\*/g,"")} Drake`)}&type=track&limit=5`).catch(() => null);
+    const want = norm(h);
+    const hit = r && r.tracks && r.tracks.items.find(t => t.artists.some(a => a.id === DRAKE_ID) && lev(norm(cleanTitle(t.name)), want) <= 3);
+    if(hit) add(hit, -1, null, true);
+  }), 4);
+  const all = [...byName.values()].sort((a,b) => a.rank - b.rank);
+  const songs = [...all.filter(x => x.easy), ...all.filter(x => !x.easy).slice(0, POOL_SIZE)];
+  localStorage.dq_pool = JSON.stringify({ v:6, songs });
   return songs;
 }
 
@@ -393,12 +408,13 @@ function msg(t, cls=""){ $("msg").textContent = t; $("msg").className = cls; }
 
 // Sværhed: sang nr. k i stimen tages fra niveau k (1 = mest kendte … 10 = mest obskure)
 const used = new Set();
-// Rækkevidde i puljen (sorteret efter kendthed) pr. niveau. Medium overlapper Easy, så den er lidt nemmere.
-const TIER_RANGES = [[0, 77], [35, 110], [110, 195], [195, 290], [290, 385]];
+// Easy = 500M+-sange. Resten (sorteret efter kendthed) deles i Medium → Impossible.
+const TIER_RANGES = [null, [0, 85], [85, 170], [170, 260], [260, 9999]];
 function tierOf(level){
-  const f = pool.length / 385;
+  if(level === 0) return pool.filter(s => s.easy);
+  const rest = pool.filter(s => !s.easy);
   const [a, b] = TIER_RANGES[level];
-  return pool.slice(Math.round(a * f), Math.round(b * f));
+  return rest.slice(a, b);
 }
 function nextFromDeck(){
   const level = Math.min(streak, WIN - 1);
