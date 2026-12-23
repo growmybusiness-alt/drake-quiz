@@ -309,7 +309,18 @@ async function prepareTrack(uri){
 const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 function makeRemotePlayer(devId){
   let uri = null, pos = 0, paused = true, startedAt = 0;
-  const q = `device_id=${devId}`;
+  let q = `device_id=${devId}`;
+  // iPhone lukker ofte Spotify i baggrunden – så leder vi efter telefonen igen og prøver en gang til
+  const withRetry = async fn => {
+    try { return await fn(); }
+    catch(e){
+      if(!/device|not found|no active/i.test(e.message)) throw e;
+      const d = await pickDevice();
+      if(!d) throw new Error("NO_DEVICE");
+      devId = d.id; deviceId = d.id; q = `device_id=${devId}`;
+      return await fn();
+    }
+  };
   const state = () => ({ paused, position: paused ? pos : pos + (performance.now() - startedAt), track_window:{ current_track:{ uri } } });
   const emit = () => onState(state());
   return {
@@ -318,7 +329,7 @@ function makeRemotePlayer(devId){
       uri = u; pos = 0; emit();
     },
     async resume(){
-      await api(`/me/player/play?${q}`, { method:"PUT", body:JSON.stringify({ uris:[uri], position_ms:Math.round(pos) }) });
+      await withRetry(() => api(`/me/player/play?${q}`, { method:"PUT", body:JSON.stringify({ uris:[uri], position_ms:Math.round(pos) }) }));
       startedAt = performance.now(); paused = false; emit();
     },
     async pause(){
@@ -334,13 +345,16 @@ function makeRemotePlayer(devId){
     async setVolume(){}, async activateElement(){}
   };
 }
+async function pickDevice(){
+  const r = await api("/me/player/devices").catch(() => ({ devices:[] }));
+  const ds = r.devices || [];
+  return ds.find(x => x.type === "Smartphone" && x.is_active) || ds.find(x => x.type === "Smartphone") || ds.find(x => x.is_active) || null;
+}
 async function findPhone(){
   for(;;){
-    const r = await api("/me/player/devices").catch(() => ({ devices:[] }));
-    const ds = r.devices || [];
-    const d = ds.find(x => x.type === "Smartphone" && x.is_active) || ds.find(x => x.type === "Smartphone") || ds.find(x => x.is_active);
+    const d = await pickDevice();
     if(d) return d;
-    $("loadTxt").innerHTML = `<b>Åbn Spotify-appen på telefonen</b><br>Start en vilkårlig sang, sæt den på pause, og kom tilbage hertil.<div class="row"><button id="findBtn">Find min telefon</button></div>`;
+    $("loadTxt").innerHTML = `<b>Åbn Spotify-appen på telefonen</b><br>Start en vilkårlig sang, sæt den på pause, og kom tilbage hertil.<div class="row"><a href="spotify:" style="text-decoration:none"><button>Åbn Spotify</button></a><button id="findBtn" class="ghost">Find min telefon</button></div>`;
     await new Promise(res => $("findBtn").onclick = res);
     $("loadTxt").textContent = "Leder efter din telefon…";
   }
@@ -379,7 +393,7 @@ let playing = false;
 function drawPlay(){
   $("playBtn").textContent = playing ? "■" : "▶";
   $("playLbl").textContent = (playing ? "Afspiller " : "Afspil ") + STAGE_LABELS[stage];
-  $("skipBtn").textContent = stage < STAGES.length - 1 ? `Spring over → ${STAGE_LABELS[stage + 1]}` : "Giv op";
+  $("skipBtn").textContent = stage < STAGES.length - 1 ? "Spring over" : "Giv op";
 }
 async function playClip(ms, token){
   playing = true; drawPlay();
@@ -428,7 +442,8 @@ async function togglePlay(){
   if(playing){ stopLoop(); await ensurePaused(true); setStatus("Stoppet – tryk ▶ for at høre klippet igen"); }
   else loop().catch(e => {
     stopLoop();
-    setStatus("Kunne ikke afspille: " + e.message + (MOBILE ? ". Åbn Spotify-appen et øjeblik og prøv igen." : ""));
+    if(MOBILE) $("status").innerHTML = `Spotify-appen svarer ikke. <a href="spotify:" style="color:var(--acc)">Åbn Spotify</a>, start og stop en sang, og kom tilbage og tryk ▶ igen.`;
+    else setStatus("Kunne ikke afspille: " + e.message);
   });
 }
 
@@ -473,7 +488,7 @@ function endRound(won){
 
 function wrong(skipped){
   if(stage >= STAGES.length - 1) return endRound(false);
-  stage++; msg(skipped ? `Sprunget over – nu ${STAGE_LABELS[stage]}` : "Forkert", skipped ? "" : "bad"); drawStages(); $("guess").value = ""; $("guess").focus();
+  stage++; msg(skipped ? "" : "Forkert", skipped ? "" : "bad"); drawStages(); $("guess").value = ""; $("guess").focus();
   if(playing){ stopLoop(); ensurePaused(true).catch(()=>{}); }
   drawPlay(); setStatus(`Tryk ▶ for at afspille ${STAGE_LABELS[stage]}`);
 }
